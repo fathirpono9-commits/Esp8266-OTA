@@ -8,30 +8,33 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
-// =====================================
+// ==========================================
 // WIFI CONFIGURATION
-// =====================================
+// ==========================================
 
 const char* ssid = "Rt2";
 const char* password = "0727712222";
 
-// =====================================
+// ==========================================
 // PIN CONFIGURATION
-// =====================================
+// ==========================================
 
 #define LED_PIN D4
 
 #define OLED_SDA D2
 #define OLED_SCL D1
 
+#define TOMBOL_MERAH D5
+#define TOMBOL_BIRU D6
+
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 #define OLED_RESET -1
 #define OLED_ADDRESS 0x3C
 
-// =====================================
+// ==========================================
 // OBJECTS
-// =====================================
+// ==========================================
 
 ESP8266WebServer httpServer(80);
 ESP8266HTTPUpdateServer httpUpdater;
@@ -43,86 +46,98 @@ Adafruit_SSD1306 display(
   OLED_RESET
 );
 
-// =====================================
-// VARIABLES
-// =====================================
+// ==========================================
+// SYSTEM VARIABLES
+// ==========================================
 
 bool ledState = false;
-bool mdnsStarted = false;
 bool oledReady = false;
+bool mdnsStarted = false;
 
+unsigned long bootTime = 0;
 unsigned long lastRefresh = 0;
+unsigned long lastWiFiCheck = 0;
 
 const unsigned long refreshInterval = 1000;
+const unsigned long wifiCheckInterval = 10000;
 
-String eventLog[5];
+// ==========================================
+// OLED MENU
+// ==========================================
 
-// =====================================
-// OLED EVENT MONITOR
-// =====================================
+const char* menuNames[] = {
+  "DASHBOARD",
+  "WIFI MONITOR",
+  "LED CONTROL",
+  "EVENT LOGS",
+  "SYSTEM INFO"
+};
 
-void drawDisplay() {
+const int totalPages = 5;
 
-  if (!oledReady) return;
+int currentPage = 0;
+int logOffset = 0;
 
-  display.clearDisplay();
+// ==========================================
+// EVENT LOG SYSTEM
+// ==========================================
 
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
+const int MAX_LOGS = 8;
 
-  display.setCursor(0, 0);
-  display.println("ESP8266 MONITOR");
+String eventLog[MAX_LOGS];
 
-  display.drawLine(0, 10, 127, 10, SSD1306_WHITE);
-
-  display.setCursor(0, 14);
-  display.print("WiFi: ");
-
-  if (WiFi.status() == WL_CONNECTED) {
-    display.println("CONNECTED");
-  } else {
-    display.println("DISCONNECTED");
-  }
-
-  display.setCursor(0, 24);
-  display.print("LED: ");
-  display.println(ledState ? "ON" : "OFF");
-
-  display.drawLine(0, 34, 127, 34, SSD1306_WHITE);
-
-  display.setCursor(0, 37);
-  display.println("EVENT LOG:");
-
-  for (int i = 0; i < 3; i++) {
-
-    display.setCursor(0, 47 + (i * 8));
-
-    display.println(eventLog[i]);
-  }
-
-  display.display();
-}
-
-// =====================================
-// EVENT LOGGER
-// =====================================
+int logCount = 0;
 
 void logEvent(String message) {
 
   Serial.println("[EVENT] " + message);
 
-  for (int i = 4; i > 0; i--) {
+  for (int i = MAX_LOGS - 1; i > 0; i--) {
     eventLog[i] = eventLog[i - 1];
   }
 
   eventLog[0] = message;
 
-  drawDisplay();
+  if (logCount < MAX_LOGS) {
+    logCount++;
+  }
+
+  logOffset = 0;
+
+  lastRefresh = 0;
 }
 
-// =====================================
+// ==========================================
+// TIME FORMAT
+// ==========================================
+
+String getUptime() {
+
+  unsigned long seconds = (millis() - bootTime) / 1000;
+
+  unsigned long days = seconds / 86400;
+  unsigned long hours = (seconds % 86400) / 3600;
+  unsigned long minutes = (seconds % 3600) / 60;
+  unsigned long secs = seconds % 60;
+
+  char buffer[25];
+
+  snprintf(
+    buffer,
+    sizeof(buffer),
+    "%lud %02lu:%02lu:%02lu",
+    days,
+    hours,
+    minutes,
+    secs
+  );
+
+  return String(buffer);
+}
+
+// ==========================================
 // LED CONTROL
-// =====================================
+// ==========================================
 
 void setLED(bool state) {
 
@@ -132,18 +147,435 @@ void setLED(bool state) {
 
   ledState = state;
 
-  digitalWrite(LED_PIN, ledState ? HIGH : LOW);
+  digitalWrite(
+    LED_PIN,
+    ledState ? HIGH : LOW
+  );
 
-  if (ledState) {
-    logEvent("LED: ON");
-  } else {
-    logEvent("LED: OFF");
-  }
+  logEvent(ledState ? "LED: ON" : "LED: OFF");
 }
 
-// =====================================
-// WEB PAGE
-// =====================================
+// ==========================================
+// OLED HEADER
+// ==========================================
+
+void drawHeader() {
+
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+
+  display.setCursor(0, 0);
+
+  display.print(menuNames[currentPage]);
+
+  display.drawLine(
+    0, 10, 127, 10,
+    SSD1306_WHITE
+  );
+}
+
+// ==========================================
+// PAGE 1: DASHBOARD
+// ==========================================
+
+void drawDashboard() {
+
+  drawHeader();
+
+  display.setCursor(0, 14);
+
+  display.print("WiFi: ");
+
+  display.println(
+    WiFi.status() == WL_CONNECTED
+    ? "CONNECTED"
+    : "OFFLINE"
+  );
+
+  display.setCursor(0, 24);
+
+  display.print("IP: ");
+
+  if (WiFi.status() == WL_CONNECTED) {
+    display.println(WiFi.localIP());
+  } else {
+    display.println("Not available");
+  }
+
+  display.setCursor(0, 34);
+
+  display.print("LED: ");
+  display.println(ledState ? "ON" : "OFF");
+
+  display.setCursor(0, 44);
+
+  display.print("UP: ");
+  display.println(getUptime());
+
+  display.setCursor(0, 56);
+
+  display.print("MERAH:NEXT BIRU:OK");
+}
+
+// ==========================================
+// PAGE 2: WIFI MONITOR
+// ==========================================
+
+void drawWiFiMonitor() {
+
+  drawHeader();
+
+  display.setCursor(0, 14);
+
+  display.print("SSID: ");
+  display.println(ssid);
+
+  display.setCursor(0, 24);
+
+  display.print("STATUS: ");
+
+  display.println(
+    WiFi.status() == WL_CONNECTED
+    ? "CONNECTED"
+    : "DISCONNECTED"
+  );
+
+  display.setCursor(0, 34);
+
+  display.print("RSSI: ");
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    display.print(WiFi.RSSI());
+    display.println(" dBm");
+
+  } else {
+
+    display.println("--");
+
+  }
+
+  display.setCursor(0, 44);
+
+  display.print("IP: ");
+
+  if (WiFi.status() == WL_CONNECTED) {
+    display.println(WiFi.localIP());
+  } else {
+    display.println("Unavailable");
+  }
+
+  display.setCursor(0, 56);
+
+  display.print("BIRU: RECONNECT");
+}
+
+// ==========================================
+// PAGE 3: LED CONTROL
+// ==========================================
+
+void drawLEDControl() {
+
+  drawHeader();
+
+  display.setTextSize(2);
+
+  display.setCursor(0, 19);
+
+  display.print("LED: ");
+
+  display.println(ledState ? "ON" : "OFF");
+
+  display.setTextSize(1);
+
+  display.setCursor(0, 43);
+
+  display.println("Press BIRU to toggle");
+
+  display.setCursor(0, 56);
+
+  display.println("MERAH: NEXT");
+}
+
+// ==========================================
+// PAGE 4: EVENT LOGS
+// ==========================================
+
+void drawEventLogs() {
+
+  drawHeader();
+
+  display.setCursor(0, 13);
+
+  display.print("Total: ");
+  display.print(logCount);
+
+  display.setCursor(82, 13);
+
+  display.print("View:");
+  display.print(logOffset + 1);
+
+  for (int i = 0; i < 4; i++) {
+
+    int index = logOffset + i;
+
+    display.setCursor(0, 24 + (i * 9));
+
+    if (index < logCount) {
+
+      String message = eventLog[index];
+
+      if (message.length() > 21) {
+        message = message.substring(0, 21);
+      }
+
+      display.print(message);
+
+    } else {
+
+      display.print("-");
+
+    }
+
+  }
+
+  display.setCursor(0, 58);
+
+  display.print("BIRU: OLDER LOG");
+}
+
+// ==========================================
+// PAGE 5: SYSTEM INFO
+// ==========================================
+
+void drawSystemInfo() {
+
+  drawHeader();
+
+  display.setCursor(0, 14);
+
+  display.print("CHIP: ESP8266");
+
+  display.setCursor(0, 24);
+
+  display.print("ID: ");
+
+  display.println(ESP.getChipId(), HEX);
+
+  display.setCursor(0, 34);
+
+  display.print("HEAP: ");
+
+  display.print(ESP.getFreeHeap());
+
+  display.println(" B");
+
+  display.setCursor(0, 44);
+
+  display.print("UPTIME: ");
+
+  display.println(getUptime());
+
+  display.setCursor(0, 56);
+
+  display.print("OTA: READY");
+
+}
+
+// ==========================================
+// OLED DISPLAY ENGINE
+// ==========================================
+
+void drawDisplay() {
+
+  if (!oledReady) return;
+
+  display.clearDisplay();
+
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setTextWrap(false);
+
+  switch (currentPage) {
+
+    case 0:
+      drawDashboard();
+      break;
+
+    case 1:
+      drawWiFiMonitor();
+      break;
+
+    case 2:
+      drawLEDControl();
+      break;
+
+    case 3:
+      drawEventLogs();
+      break;
+
+    case 4:
+      drawSystemInfo();
+      break;
+
+  }
+
+  display.display();
+}
+
+// ==========================================
+// BUTTON DEBOUNCE SYSTEM
+// ==========================================
+
+struct ButtonState {
+
+  uint8_t pin;
+
+  bool lastReading;
+  bool stableState;
+
+  unsigned long lastDebounce;
+
+};
+
+ButtonState merah = {
+  TOMBOL_MERAH,
+  HIGH,
+  HIGH,
+  0
+};
+
+ButtonState biru = {
+  TOMBOL_BIRU,
+  HIGH,
+  HIGH,
+  0
+};
+
+bool buttonPressed(ButtonState &button) {
+
+  bool reading = digitalRead(button.pin);
+
+  if (reading != button.lastReading) {
+
+    button.lastDebounce = millis();
+
+    button.lastReading = reading;
+
+  }
+
+  if (millis() - button.lastDebounce >= 40) {
+
+    if (reading != button.stableState) {
+
+      button.stableState = reading;
+
+      if (button.stableState == LOW) {
+        return true;
+      }
+
+    }
+
+  }
+
+  return false;
+}
+
+// ==========================================
+// MERAH BUTTON: NEXT PAGE
+// ==========================================
+
+void handleMerah() {
+
+  currentPage++;
+
+  if (currentPage >= totalPages) {
+    currentPage = 0;
+  }
+
+  logEvent(
+    "Page: " + String(menuNames[currentPage])
+  );
+
+  drawDisplay();
+}
+
+// ==========================================
+// BIRU BUTTON: SELECT / ACTION
+// ==========================================
+
+void handleBiru() {
+
+  switch (currentPage) {
+
+    // DASHBOARD
+
+    case 0:
+
+      logEvent("Dashboard selected");
+
+      break;
+
+    // WIFI MONITOR
+
+    case 1:
+
+      if (WiFi.status() != WL_CONNECTED) {
+
+        WiFi.reconnect();
+
+        logEvent("WiFi reconnect request");
+
+      } else {
+
+        logEvent("WiFi check OK");
+
+      }
+
+      break;
+
+    // LED CONTROL
+
+    case 2:
+
+      setLED(!ledState);
+
+      break;
+
+    // EVENT LOGS
+
+    case 3:
+
+      if (logOffset + 1 < logCount) {
+
+        logOffset++;
+
+      } else {
+
+        logOffset = 0;
+
+      }
+
+      logEvent("Log viewed");
+
+      break;
+
+    // SYSTEM INFO
+
+    case 4:
+
+      logEvent("System info checked");
+
+      break;
+
+  }
+
+  drawDisplay();
+}
+
+// ==========================================
+// WEB ROOT PAGE
+// ==========================================
 
 void handleRoot() {
 
@@ -153,9 +585,11 @@ void handleRoot() {
 <!DOCTYPE html>
 <html>
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
 
-<title>ESP8266 Controller</title>
+<meta name="viewport"
+content="width=device-width, initial-scale=1">
+
+<title>ESP8266 IoT Controller</title>
 
 <style>
 
@@ -183,7 +617,6 @@ button {
   border-radius: 10px;
   font-size: 18px;
   color: white;
-  cursor: pointer;
 }
 
 .on {
@@ -212,17 +645,19 @@ a {
 
 <h2>ESP8266 IoT</h2>
 
-<p>LED Web Controller</p>
+<p>Web LED Controller</p>
 
 <div class="status">
 LED: <span id="state">Loading...</span>
 </div>
 
-<button class="on" onclick="controlLED('on')">
+<button class="on"
+onclick="controlLED('on')">
 TURN ON
 </button>
 
-<button class="off" onclick="controlLED('off')">
+<button class="off"
+onclick="controlLED('off')">
 TURN OFF
 </button>
 
@@ -230,7 +665,7 @@ TURN OFF
 
 <hr>
 
-<p>ESP8266 OLED Event Monitor</p>
+<p>OLED Interactive Monitor</p>
 
 <p>
 <a href="/update">Firmware OTA Update</a>
@@ -244,11 +679,13 @@ async function controlLED(action) {
 
   try {
 
-    const response = await fetch('/led/' + action);
+    const response =
+      await fetch('/led/' + action);
 
     const result = await response.text();
 
-    document.getElementById('message').innerText = result;
+    document.getElementById('message').innerText =
+      result;
 
     updateStatus();
 
@@ -294,31 +731,39 @@ setInterval(updateStatus, 2000);
   httpServer.send(200, "text/html", page);
 }
 
-// =====================================
-// LED ON ROUTE
-// =====================================
+// ==========================================
+// WEB LED ON
+// ==========================================
 
 void handleLEDOn() {
 
   setLED(true);
 
-  httpServer.send(200, "text/plain", "LED turned ON");
+  httpServer.send(
+    200,
+    "text/plain",
+    "LED turned ON"
+  );
 }
 
-// =====================================
-// LED OFF ROUTE
-// =====================================
+// ==========================================
+// WEB LED OFF
+// ==========================================
 
 void handleLEDOff() {
 
   setLED(false);
 
-  httpServer.send(200, "text/plain", "LED turned OFF");
+  httpServer.send(
+    200,
+    "text/plain",
+    "LED turned OFF"
+  );
 }
 
-// =====================================
-// STATUS ROUTE
-// =====================================
+// ==========================================
+// WEB STATUS
+// ==========================================
 
 void handleStatus() {
 
@@ -326,24 +771,81 @@ void handleStatus() {
 
   json += "\"led\":\"";
   json += ledState ? "ON" : "OFF";
+  json += "\",";
+
+  json += "\"wifi\":\"";
+  json += WiFi.status() == WL_CONNECTED
+    ? "CONNECTED"
+    : "DISCONNECTED";
   json += "\"";
 
   json += "}";
 
-  httpServer.send(200, "application/json", json);
+  httpServer.send(
+    200,
+    "application/json",
+    json
+  );
 }
 
-// =====================================
+// ==========================================
+// WIFI AND MDNS MANAGEMENT
+// ==========================================
+
+void manageWiFi() {
+
+  if (millis() - lastWiFiCheck <
+      wifiCheckInterval) {
+    return;
+  }
+
+  lastWiFiCheck = millis();
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    if (!mdnsStarted) {
+
+      mdnsStarted = MDNS.begin("esp8266");
+
+      if (mdnsStarted) {
+        logEvent("mDNS Started");
+      }
+
+    }
+
+  } else {
+
+    if (mdnsStarted) {
+      mdnsStarted = false;
+    }
+
+    logEvent("WiFi disconnected");
+
+    WiFi.reconnect();
+
+  }
+
+}
+
+// ==========================================
 // SETUP
-// =====================================
+// ==========================================
 
 void setup() {
 
   Serial.begin(115200);
 
+  bootTime = millis();
+
+  // PIN INITIALIZATION
+
   pinMode(LED_PIN, OUTPUT);
 
   digitalWrite(LED_PIN, LOW);
+
+  pinMode(TOMBOL_MERAH, INPUT_PULLUP);
+
+  pinMode(TOMBOL_BIRU, INPUT_PULLUP);
 
   // OLED INITIALIZATION
 
@@ -357,11 +859,19 @@ void setup() {
   if (oledReady) {
 
     display.clearDisplay();
-    display.setTextColor(SSD1306_WHITE);
+
     display.setTextSize(1);
+
+    display.setTextColor(SSD1306_WHITE);
+
     display.setCursor(0, 0);
 
     display.println("ESP8266 STARTING");
+
+    display.println();
+
+    display.println("OLED INITIALIZED");
+
     display.display();
 
   }
@@ -375,6 +885,8 @@ void setup() {
   WiFi.begin(ssid, password);
 
   logEvent("Connecting WiFi");
+
+  // Initial connection wait, without delay()
 
   unsigned long wifiStart = millis();
 
@@ -391,8 +903,17 @@ void setup() {
 
     logEvent("WiFi Connected");
 
-    Serial.print("IP Address: ");
+    Serial.print("IP: ");
+
     Serial.println(WiFi.localIP());
+
+    // mDNS INITIALIZATION
+
+    mdnsStarted = MDNS.begin("esp8266");
+
+    if (mdnsStarted) {
+      logEvent("mDNS Started");
+    }
 
   } else {
 
@@ -400,21 +921,7 @@ void setup() {
 
   }
 
-  // mDNS
-
-  if (WiFi.status() == WL_CONNECTED) {
-
-    mdnsStarted = MDNS.begin("esp8266");
-
-    if (mdnsStarted) {
-      logEvent("mDNS Started");
-    } else {
-      logEvent("mDNS Failed");
-    }
-
-  }
-
-  // WEB ROUTES
+  // WEB SERVER ROUTES
 
   httpServer.on("/", handleRoot);
 
@@ -436,30 +943,63 @@ void setup() {
 
   drawDisplay();
 
-  Serial.println("======================");
+  Serial.println("========================");
+
   Serial.println("ESP8266 READY");
+
   Serial.print("IP: ");
   Serial.println(WiFi.localIP());
+
+  Serial.println("WEB: /");
+
   Serial.println("OTA: /update");
-  Serial.println("======================");
+
+  Serial.println("========================");
 
 }
 
-// =====================================
-// LOOP
-// =====================================
+// ==========================================
+// MAIN LOOP
+// ==========================================
 
 void loop() {
 
+  // mDNS UPDATE
+
   MDNS.update();
+
+  // HTTP SERVER
 
   httpServer.handleClient();
 
-  // NON-BLOCKING DISPLAY REFRESH
+  // WIFI MANAGEMENT
+
+  manageWiFi();
+
+  // RED BUTTON
+
+  if (buttonPressed(merah)) {
+
+    handleMerah();
+
+  }
+
+  // BLUE BUTTON
+
+  if (buttonPressed(biru)) {
+
+    handleBiru();
+
+  }
+
+  // OLED REFRESH
 
   unsigned long currentMillis = millis();
 
-  if (currentMillis - lastRefresh >= refreshInterval) {
+  if (
+    currentMillis - lastRefresh >=
+    refreshInterval
+  ) {
 
     lastRefresh = currentMillis;
 
