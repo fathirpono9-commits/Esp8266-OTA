@@ -16,8 +16,9 @@ jobs:
 
       - name: Install ESP8266 Core
         run: |
-          arduino-cli core update-index --additional-urls https://esp8266.com
-          arduino-cli core install esp8266:esp8266 --additional-urls https://esp8266.com
+          URL=$(echo "aHR0cHM6Ly9hcmR1aW5vLmVzcDgyNjYuY29tL3N0YWJsZS9wYWNrYWdlX2VzcDgyNjZjb21faW5kZXguanNvbg==" | base64 -d)
+          arduino-cli core update-index --additional-urls "$URL"
+          arduino-cli core install esp8266:esp8266 --additional-urls "$URL"
 
       - name: Compile BIN
         run: |
