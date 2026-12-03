@@ -14,6 +14,11 @@ jobs:
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
 
+      - name: Install OLED Libraries
+        run: |
+          arduino-cli lib install "Adafruit SSD1306"
+          arduino-cli lib install "Adafruit GFX Library"
+
       - name: Install ESP8266 Core
         run: |
           URL=$(echo "aHR0cHM6Ly9hcmR1aW5vLmVzcDgyNjYuY29tL3N0YWJsZS9wYWNrYWdlX2VzcDgyNjZjb21faW5kZXguanNvbg==" | base64 -d)
@@ -28,4 +33,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-esp8266
-          path: build/*.bin
+          path: build/*.bin 
+
