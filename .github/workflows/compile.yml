@@ -1,0 +1,31 @@
+name: Compile ESP8266
+
+on:
+  push:
+    paths:
+      - '**.ino'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Siapkan Arduino CLI & ESP8266
+        run: |
+          curl -fsSL https://githubusercontent.com | sh
+          sudo mv bin/arduino-cli /usr/local/bin/
+          arduino-cli core update-index --additional-urls https://esp8266.com
+          arduino-cli core install esp8266:esp8266 --additional-urls https://esp8266.com
+
+      - name: Compile jadi file BIN
+        run: |
+          mkdir -p build
+          arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 --output-dir build esp8266.ino
+
+      - name: Upload hasil BIN
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp8266
+          path: build/*.bin
