@@ -1,37 +1,30 @@
+
 name: Compile ESP8266
 
 on:
   push:
-    paths:
-      - '**.ino'
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Arduino CLI
-        uses: arduino/setup-arduino-cli@v2
-
-      - name: Install OLED Libraries
-        run: |
-          arduino-cli lib install "Adafruit SSD1306"
-          arduino-cli lib install "Adafruit GFX Library"
-
-      - name: Install ESP8266 Core
-        run: |
-          URL=$(echo "aHR0cHM6Ly9hcmR1aW5vLmVzcDgyNjYuY29tL3N0YWJsZS9wYWNrYWdlX2VzcDgyNjZjb21faW5kZXguanNvbg==" | base64 -d)
-          arduino-cli core update-index --additional-urls "$URL"
-          arduino-cli core install esp8266:esp8266 --additional-urls "$URL"
-
-      - name: Compile BIN
-        run: |
-          mkdir -p build
-          arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 --output-dir build Esp8266-OTA.ino
-
-      - uses: actions/upload-artifact@v4
+      - uses: arduino/compile-sketches@v1
         with:
-          name: firmware-esp8266
-          path: build/*.bin 
+          fqbn: esp8266:esp8266:nodemcuv2
+
+          platforms: |
+            - name: esp8266:esp8266
+              source-url: https://arduino.esp8266.com/stable/package_esp8266com_index.json
+
+          libraries: |
+            - name: Adafruit GFX Library
+            - name: Adafruit SSD1306
+            - name: Adafruit BusIO
+
+          sketch-paths: |
+            - .
 
