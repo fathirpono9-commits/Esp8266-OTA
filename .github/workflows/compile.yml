@@ -1,19 +1,28 @@
-
 name: Compile ESP8266
 
 on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build ESP8266 Firmware
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      # 1. Download repository
+      - name: Checkout Repository
+        uses: actions/checkout@v5
 
-      - uses: arduino/compile-sketches@v1
+      # 2. Compile ESP8266
+      - name: Compile ESP8266 Sketch
+        uses: arduino/compile-sketches@v1
         with:
+          cli-version: latest
+
           fqbn: esp8266:esp8266:nodemcuv2
 
           platforms: |
@@ -28,3 +37,30 @@ jobs:
           sketch-paths: |
             - .
 
+          cli-compile-flags: |
+            - --output-dir=build
+
+          verbose: true
+
+      # 3. Verify BIN file
+      - name: Verify Firmware BIN
+        shell: bash
+        run: |
+          echo "Checking ESP8266 firmware..."
+
+          if ! find build -type f -name "*.bin" -print -quit | grep -q .; then
+            echo "ERROR: BIN firmware not found!"
+            exit 1
+          fi
+
+          echo "Firmware BIN successfully generated:"
+          find build -type f -name "*.bin" -print
+
+      # 4. Upload firmware as GitHub Artifact
+      - name: Upload ESP8266 Firmware
+        uses: actions/upload-artifact@v6
+        with:
+          name: ESP8266-Firmware
+          path: build/
+          if-no-files-found: error
+          retention-days: 30
